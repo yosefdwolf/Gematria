@@ -5,9 +5,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from gematria.auth import RequireKey
 from gematria.books import HEBREW_NAMES, find_book, find_section, parse_ref
@@ -44,9 +46,28 @@ def bad_input(_, exc):
     return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-@app.exception_handler(HTTPException)
+@app.exception_handler(RequestValidationError)
+def bad_parameter(_, exc):
+    problems = []
+    for e in exc.errors():
+        name = next((p for p in reversed(e["loc"]) if isinstance(p, str)), "request")
+        if e["type"] in ("missing", "string_too_short"):
+            hint = "a number, a Hebrew word, or a name" if name == "q" else "a value"
+            problems.append(f"{name} is empty or missing. Give {hint}.")
+        else:
+            problems.append(f"{name}: {e['msg']}.")
+    return JSONResponse({"error": " ".join(problems)}, status_code=400)
+
+
+@app.exception_handler(StarletteHTTPException)
 def http_error(_, exc):
-    return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+    message = "No such endpoint. GET / lists them all." if exc.detail == "Not Found" else exc.detail
+    return JSONResponse({"error": message}, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(Exception)
+def server_error(_, exc):
+    return JSONResponse({"error": "Something went wrong on the server. Try again in a moment."}, status_code=500)
 
 
 def db(sql: str, params=()) -> list[dict]:
@@ -180,7 +201,11 @@ def search(
         near = db(f"""(SELECT {method} AS v FROM entries WHERE {method} < %s {where} ORDER BY {method} DESC LIMIT 1)
                       UNION ALL (SELECT {method} FROM entries WHERE {method} > %s {where} ORDER BY {method} LIMIT 1)""",
                   [target, *params, target, *params])
-        out["nearest_values_with_matches"] = [r["v"] for r in near]
+        values = out["nearest_values_with_matches"] = [r["v"] for r in near]
+        if values and max(values) < target:
+            out["note"] = f"{target} is higher than any value in this search. The highest is {max(values)}."
+        elif values and min(values) > target:
+            out["note"] = f"{target} is lower than any value in this search. The lowest is {min(values)}."
     return out
 
 

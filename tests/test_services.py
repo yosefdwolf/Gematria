@@ -12,7 +12,7 @@ AUTH = {"Authorization": f"Bearer {KEY}"}
 
 
 def get(path, **params):
-    return httpx.get(API + path, params=params, headers=AUTH, timeout=30)
+    return httpx.get(API + path, params=params or None, headers=AUTH, timeout=30)
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": KEY},
@@ -49,7 +49,27 @@ def test_bad_input():
     for q in ("hello", "0", "-5", "שלום5", "%"):
         assert get("/v1/search", q=q).status_code == 400
     assert get("/v1/verse", ref="Genesis 99:1").status_code == 404
-    assert get("/v1/search").status_code == 422
+
+
+@pytest.mark.parametrize("path,status", [
+    ("/v1/search", 400), ("/v1/search?q=", 400), ("/v1/search?q=376&limit=500", 400), ("/v1/search?q=376&method=foo", 400),
+    ("/v1/search?q=376&book=Narnia", 400), ("/v1/compare?text=אחד", 400), ("/v1/number/abc", 400),
+    ("/v1/verse?ref=Genesis 99:1", 404), ("/v1/nope", 404)])
+def test_errors_share_one_format(path, status):
+    r = get(path)
+    assert r.status_code == status
+    assert list(r.json()) == ["error"] and isinstance(r.json()["error"], str)
+
+
+def test_values_beyond_the_index():
+    d = get("/v1/search?q=99999").json()
+    assert d["count"] == 0 and str(d["nearest_values_with_matches"][0]) in d["note"]
+    assert "note" not in get("/v1/search?q=376").json()
+
+
+def test_name_verse_total_is_not_the_limit():
+    totals = {get("/v1/name-verses", name="יוסף", limit=n).json()["names"][0]["total_verses"] for n in (1, 5)}
+    assert totals == {2}
 
 
 def test_every_verse_value_agrees_with_index():

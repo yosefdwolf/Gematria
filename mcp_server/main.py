@@ -67,7 +67,7 @@ async def search_gematria(
     gematria or what in Tanach equals it. Returns the value and the top 20 matches, each with Hebrew text, book,
     chapter and verse, how often it occurs, and whether it is a complete phrase or a fragment
     (complete_phrase=false). A match with is_the_query=true is the searched word itself. If nothing matches, it
-    returns the nearest values that do."""
+    returns the nearest values that do, with a note when the number is beyond every value in the index."""
     return await call("/v1/search", q=query, method=method, unit=units, section=section, book=book,
                       tolerance=tolerance, complete_only=complete_phrases_only, limit=limit, offset=offset)
 
@@ -146,7 +146,8 @@ async def verses_for_name(
     """Find the traditional "pasuk for a name": verses that begin with its first letter and end with its last.
 
     Many people say such a verse at the end of the Amidah. Use it when someone wants a verse for their name, a baby,
-    a gift or an inscription. Returns verses for each name, those containing the name first, then the shortest."""
+    a gift or an inscription. Returns verses for each name, those containing the name first, then the shortest.
+    total_verses is how many exist in all of Tanach, not how many are shown; for some names it is only one or two."""
     return await call("/v1/name-verses", name=name, limit=limit)
 
 
